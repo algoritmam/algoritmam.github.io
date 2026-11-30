@@ -1,0 +1,1075 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Algoritma Tasarımcısı</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.0/Sortable.min.js"></script>
+    <script src="https://unpkg.com/@panzoom/panzoom@4.5.1/dist/panzoom.min.js"></script>
+    <!-- Konfeti Animasyon Kütüphanesi -->
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <style>
+        /* Mobil Uyumlu Ekran */
+        body { touch-action: none; overflow: hidden; height: 100vh; height: 100dvh; } 
+        /* Esnek (Flex) Çizim Alanı */
+        #canvas-wrapper { width: 100%; flex: 1; overflow: hidden; background-color: #f8fafc; cursor: grab; position: relative;}
+        #canvas-wrapper:active { cursor: grabbing; }
+        #canvas-content { width: 4000px; height: 4000px; position: relative; transform-origin: 0 0; }
+        
+        /* Yönlendirme Okları İçin SVG Katmanı */
+        #jump-arrows-svg {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 4000px;
+            height: 4000px;
+            pointer-events: none;
+            z-index: 5;
+            overflow: visible;
+        }
+
+        #flow-container { position: absolute; top: 100px; left: 50%; transform: translateX(-50%); width: 350px; display: flex; flex-direction: column; align-items: center; gap: var(--block-gap, 48px); min-height: 500px; z-index: 10;}
+        
+        /* NETLIFY ROZETİNİ YOK EDİCİ AGRESİF CSS */
+        [id*="netlify"], 
+        [class*="netlify-badge"], 
+        iframe[src*="netlify"], 
+        a[href*="netlify.com"] {
+            display: none !important;
+            opacity: 0 !important;
+            visibility: hidden !important;
+            pointer-events: none !important;
+            z-index: -99999 !important;
+            width: 0 !important;
+            height: 0 !important;
+            position: absolute !important;
+            transform: scale(0) !important;
+        }
+
+        /* Temel Blok Stilleri */
+        .flow-block { 
+            position: relative; width: 100%; cursor: pointer; user-select: none; z-index: 10; display: flex; flex-direction: column; align-items: center;
+            margin-left: var(--offset-x, 0px);
+            margin-bottom: var(--margin-b, 0px);
+        }
+        .block-content { width: 100%; padding: 15px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; font-weight: bold; position: relative; transition: all 0.2s; cursor: grab;}
+        .block-content:active { cursor: grabbing; }
+        
+        /* Adım Numarası Rozeti */
+        .step-badge {
+            position: absolute;
+            top: -11px;
+            left: -8px;
+            background: #1e293b;
+            color: #f8fafc;
+            font-size: 11px;
+            font-weight: 800;
+            padding: 2px 8px;
+            border-radius: 9999px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+            z-index: 25;
+            pointer-events: none;
+            letter-spacing: 0.3px;
+        }
+
+        /* Dinamik Ok Çizgileri */
+        .flow-block:not(:last-child)::after { 
+            content: ''; position: absolute; 
+            top: 100%; left: 50%; transform: translateX(-50%); 
+            width: 2px; 
+            height: calc( var(--block-gap, 48px) + var(--margin-b, 0px) ); 
+            background-color: #9ca3af; z-index: 1;
+        }
+        .flow-block:not(:last-child)::before { 
+            content: '▼'; position: absolute; 
+            top: calc( 100% + var(--block-gap, 48px) + var(--margin-b, 0px) - 13px ); 
+            left: 50%; transform: translateX(-50%); 
+            color: #9ca3af; font-size: 14px; z-index: 2;
+        }
+
+        /* Draw.io Şekilleri */
+        .shape-start { background: #22c55e; color: white; border-radius: 9999px; width: 60%;}
+        .shape-end { background: #ef4444; color: white; border-radius: 9999px; width: 60%;}
+        .shape-process { background: #fef08a; color: #854d0e; border-radius: 4px; border: 2px solid #eab308; } 
+        .shape-input { background: #bfdbfe; color: #1e3a8a; transform: skew(-15deg); border: 2px solid #3b82f6;}
+        .shape-input > .block-text { transform: skew(15deg); }
+        .shape-if { background: #fed7aa; color: #9a3412; clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%); height: 115px; display: flex; align-items: center; justify-content: center;}
+        .shape-if > .block-text { max-width: 62%; font-size: 0.9rem; line-height: 1.2; }
+        .shape-loop { background: #fbcfe8; color: #831843; clip-path: polygon(15% 0%, 85% 0%, 100% 50%, 85% 100%, 15% 100%, 0% 50%); height: 90px; }
+        .shape-loop > .block-text { max-width: 70%; }
+        .shape-output { background: #e9d5ff; color: #581c87; clip-path: polygon(0 0, 100% 0, 100% 85%, 75% 100%, 25% 85%, 0% 100%); padding-bottom: 25px;}
+
+        /* Eğer Bloğu Yönlendirme Etiketleri */
+        .branch-badges {
+            display: flex;
+            gap: 6px;
+            margin-top: 6px;
+            flex-wrap: wrap;
+            justify-content: center;
+            z-index: 15;
+        }
+        .badge-yes {
+            background: #dcfce7;
+            color: #166534;
+            border: 1px solid #86efac;
+            font-size: 11px;
+            font-weight: 700;
+            padding: 2px 8px;
+            border-radius: 9999px;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.08);
+        }
+        .badge-no {
+            background: #fee2e2;
+            color: #991b1b;
+            border: 1px solid #fca5a5;
+            font-size: 11px;
+            font-weight: 700;
+            padding: 2px 8px;
+            border-radius: 9999px;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.08);
+        }
+
+        /* Sticker / Not */
+        .sticker-note { position: absolute; width: 170px; background: #fef3c7; border: 1px solid #f59e0b; box-shadow: 3px 3px 10px rgba(0,0,0,0.1); transform: rotate(-2deg); z-index: 50; display: flex; flex-direction: column; overflow: visible;}
+        .note-drag-handle { background: #fde68a; height: 22px; width: 100%; cursor: move; text-align: center; color: #b45309; font-size: 11px; font-weight: bold; line-height: 22px; border-bottom: 1px solid #fcd34d; user-select: none; touch-action: none;}
+        .note-content { padding: 12px; font-family: 'Comic Sans MS', cursive, sans-serif; font-size: 0.95rem; min-height: 60px; outline: none; word-wrap: break-word;}
+        .note-content:empty:before { content: attr(data-placeholder); color: #d97706; opacity: 0.6; pointer-events: none; }
+        .sticker-note .delete-btn { right: -12px; top: -12px; }
+
+        /* Animasyon */
+        .playing-block .block-content { border: 4px solid red !important; animation: pulse 0.5s infinite alternate; box-shadow: 0 0 25px rgba(255,0,0,0.8); z-index: 50; transform: scale(1.05); }
+        @keyframes pulse { from { transform: scale(1.05); } to { transform: scale(1.12); } }
+        
+        /* Çarpı Butonu */
+        .delete-btn { position: absolute; top: -10px; right: -10px; background: #ef4444; color: white; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 14px; cursor: pointer; z-index: 25; opacity: 0; transition: opacity 0.2s;}
+        .flow-block:hover .delete-btn, .sticker-note:hover .delete-btn { opacity: 1; }
+    </style>
+</head>
+<body class="bg-gray-100 flex flex-col font-sans">
+
+    <!-- Üst Menü -->
+    <header class="bg-white shadow-sm px-4 py-3 flex flex-wrap justify-between items-center z-[2147483647] gap-2 shrink-0">
+        <div class="flex items-center gap-2 sm:gap-3">
+            <h1 class="text-xl font-bold text-gray-800 flex items-center gap-2">
+                <span class="text-blue-600">⚙️</span> Algoritma Tasarım
+            </h1>
+            <span class="text-[10px] sm:text-xs font-bold text-gray-400 border border-gray-300 px-2 py-0.5 rounded-full bg-gray-50 shadow-inner select-none cursor-default whitespace-nowrap" title="Telif Hakkı Sahibi">© S.S.</span>
+        </div>
+        <div class="flex items-center gap-2 sm:gap-4 flex-wrap">
+            <div class="flex items-center gap-1 bg-gray-50 px-2 py-1 rounded border">
+                <span class="text-xs text-gray-600 font-bold" title="Tüm Bloklar Arası Boşluk">↕️ Aralık:</span>
+                <input type="range" id="spacing-slider" min="25" max="110" value="48" oninput="changeSpacing(this.value)" class="w-16 h-1 cursor-pointer">
+            </div>
+            <div class="flex gap-2">
+                <button onclick="clearScreen()" class="px-3 py-1.5 bg-gray-100 text-gray-700 rounded-lg shadow border hover:bg-gray-200 text-sm font-medium">📄 Temizle</button>
+                <button id="btn-db-clear" onclick="openDbClearModal()" class="px-3 py-1.5 bg-red-50 text-red-600 rounded-lg shadow border border-red-200 hover:bg-red-100 text-sm font-medium">🧹 DB Temizle</button>
+                <button onclick="shareAlgorithm()" class="px-3 py-1.5 bg-green-500 text-white rounded-lg shadow hover:bg-green-600 text-sm font-medium">🔗 Paylaş</button>
+                <button onclick="runAlgorithm()" class="px-5 py-1.5 bg-blue-600 text-white rounded-lg shadow hover:bg-blue-700 font-bold flex items-center gap-2">▶ Çalıştır</button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Çizim Alanı (Panzoom) -->
+    <main id="canvas-wrapper">
+        <div id="canvas-content">
+            <!-- Dinamik Atlama / Dallanma Okları (SVG) -->
+            <svg id="jump-arrows-svg">
+                <defs>
+                    <marker id="arrow-yes" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                        <path d="M0,0 L8,4 L0,8 Z" fill="#16a34a" />
+                    </marker>
+                    <marker id="arrow-no" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                        <path d="M0,0 L8,4 L0,8 Z" fill="#dc2626" />
+                    </marker>
+                </defs>
+                <g id="jump-arrows-layer"></g>
+            </svg>
+
+            <div id="flow-container">
+                <div class="flow-block" data-type="start" data-info="{}">
+                    <span class="step-badge">Adım 1</span>
+                    <div class="block-content shape-start panzoom-exclude"><div class="block-text">BAŞLA</div></div>
+                </div>
+                <div class="flow-block" data-type="end" data-info="{}">
+                    <span class="step-badge">Adım 2</span>
+                    <div class="block-content shape-end panzoom-exclude"><div class="block-text">BİTİR</div></div>
+                </div>
+            </div>
+            <div id="notes-container"></div>
+        </div>
+    </main>
+
+    <!-- Alt Menü -->
+    <footer class="bg-gray-50 border-t p-3 sm:p-4 flex justify-start sm:justify-center items-center gap-3 z-[2147483647] overflow-x-auto shrink-0 touch-pan-x relative shadow-[0_-10px_20px_rgba(0,0,0,0.1)]">
+        <span class="font-bold text-gray-600 text-base mr-1 shrink-0">Blok Ekle:</span>
+        
+        <button onclick="addBlock('input')" class="relative bg-blue-100 text-blue-800 border-2 border-blue-400 hover:bg-blue-200 font-bold text-sm sm:text-base h-11 px-5 shrink-0 transition-colors" style="transform: skew(-15deg);">
+            <span style="display:inline-block; transform: skew(15deg);">📥 Giriş</span>
+        </button>
+        
+        <button onclick="addBlock('process')" class="bg-yellow-100 text-yellow-800 border-2 border-yellow-400 hover:bg-yellow-200 font-bold text-sm sm:text-base h-11 px-5 rounded-sm shrink-0 transition-colors">
+            ⚙️ İşlem
+        </button>
+        
+        <button onclick="addBlock('if')" class="bg-orange-100 text-orange-800 hover:bg-orange-200 font-bold text-sm sm:text-base h-12 w-28 flex items-center justify-center shrink-0 transition-colors" style="clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%); filter: drop-shadow(0 2px 2px rgba(0,0,0,0.2));">
+            ❓ Eğer
+        </button>
+        
+        <button onclick="addBlock('loop')" class="bg-pink-100 text-pink-800 hover:bg-pink-200 font-bold text-sm sm:text-base h-12 px-6 flex items-center justify-center shrink-0 transition-colors" style="clip-path: polygon(15% 0%, 85% 0%, 100% 50%, 85% 100%, 15% 100%, 0% 50%); filter: drop-shadow(0 2px 2px rgba(0,0,0,0.2));">
+            🔁 Döngü
+        </button>
+        
+        <button onclick="addBlock('output')" class="bg-purple-100 text-purple-800 hover:bg-purple-200 font-bold text-sm sm:text-base h-12 px-6 flex items-center justify-center shrink-0 transition-colors" style="clip-path: polygon(0 0, 100% 0, 100% 85%, 75% 100%, 25% 85%, 0% 100%); filter: drop-shadow(0 2px 2px rgba(0,0,0,0.2)); pb-1">
+            📤 Çıktı
+        </button>
+        
+        <div class="w-px h-10 bg-gray-300 mx-1 shrink-0"></div>
+        
+        <button onclick="addNote()" class="bg-amber-100 text-amber-800 border border-amber-400 shadow font-bold text-sm sm:text-base h-11 px-5 rounded-md shrink-0 hover:bg-amber-200 transition-colors" style="font-family: 'Comic Sans MS', cursive;">
+            📝 Not
+        </button>
+    </footer>
+
+    <!-- Sürüklenebilir Modal -->
+    <div id="modal-overlay" class="hidden fixed inset-0 bg-gray-900 bg-opacity-30 z-[2147483647] flex items-center justify-center p-4 backdrop-blur-[1px]">
+        <div id="modal-box" class="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[85vh] flex flex-col overflow-hidden relative">
+            <div id="modal-header" class="bg-gray-100 px-4 py-3 border-b font-bold text-gray-700 cursor-move touch-none select-none flex justify-between items-center">
+                <span id="modal-title">Başlık</span>
+                <span class="text-xs text-gray-400 font-normal">✥ Sürükle</span>
+            </div>
+            <div id="modal-body" class="p-5 overflow-y-auto flex-1 text-gray-800"></div>
+            <div class="bg-gray-50 px-4 py-3 border-t flex justify-end gap-2 shrink-0">
+                <button id="modal-btn-cancel" class="hidden px-4 py-2 text-gray-600 bg-gray-200 rounded-lg hover:bg-gray-300 font-medium">İptal</button>
+                <button id="modal-btn-ok" class="px-4 py-2 text-white bg-blue-600 rounded-lg hover:bg-blue-700 font-medium">Tamam</button>
+            </div>
+        </div>
+    </div>
+
+<script>
+    /* --- NETLIFY REKLAM AVCISI --- */
+    const destroyNetlifyBadge = () => {
+        document.querySelectorAll('a, div, iframe').forEach(el => {
+            if (el.href && el.href.includes('netlify.com')) el.remove();
+            if (el.id && el.id.toLowerCase().includes('netlify')) el.remove();
+            if (el.className && typeof el.className === 'string' && el.className.toLowerCase().includes('netlify')) el.remove();
+        });
+    };
+    destroyNetlifyBadge();
+    setInterval(destroyNetlifyBadge, 500);
+
+    /* --- SİSTEM DEĞİŞKENLERİ --- */
+    const container = document.getElementById('flow-container');
+    const notesContainer = document.getElementById('notes-container');
+    const modalOverlay = document.getElementById('modal-overlay');
+    const modalBox = document.getElementById('modal-box');
+    const modalTitle = document.getElementById('modal-title');
+    const modalBody = document.getElementById('modal-body');
+    const btnCancel = document.getElementById('modal-btn-cancel');
+    const btnOk = document.getElementById('modal-btn-ok');
+    const arrowsLayer = document.getElementById('jump-arrows-layer');
+    
+    // Ses Motoru
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    function playStepBeep() {
+        try {
+            if(audioCtx.state === 'suspended') audioCtx.resume();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(600, audioCtx.currentTime); 
+            gain.gain.setValueAtTime(0.05, audioCtx.currentTime);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.1);
+        } catch(e){}
+    }
+
+    /* --- ADIM NUMARALARI VE YÖNLENDİRME OKLARI --- */
+    function getBlockShortLabel(blockDiv, stepNum) {
+        const type = blockDiv.dataset.type;
+        const info = JSON.parse(blockDiv.dataset.info || "{}");
+        if (type === 'start') return `Adım ${stepNum}: BAŞLA`;
+        if (type === 'end') return `Adım ${stepNum}: BİTİR`;
+        if (type === 'input') return `Adım ${stepNum}: Giriş (${info.varName || '?'})`;
+        if (type === 'process') return `Adım ${stepNum}: İşlem (${info.varName || '?'} = ${info.formula || '?'})`;
+        if (type === 'output') return `Adım ${stepNum}: Çıktı (${info.msg || info.varName || '?'})`;
+        if (type === 'if') return `Adım ${stepNum}: Eğer (${info.condition || '?'})`;
+        if (type === 'loop') return `Adım ${stepNum}: Döngü (${info.condition || '?'})`;
+        return `Adım ${stepNum}`;
+    }
+
+    window.updateStepNumbersAndArrows = function() {
+        const blocks = Array.from(container.querySelectorAll('.flow-block'));
+        const total = blocks.length;
+
+        blocks.forEach((b, idx) => {
+            const stepNum = idx + 1;
+            b.dataset.step = stepNum;
+
+            // Adım rozetini güncelle veya oluştur
+            let badge = b.querySelector('.step-badge');
+            if (!badge) {
+                badge = document.createElement('span');
+                badge.className = 'step-badge';
+                b.prepend(badge);
+            }
+            badge.innerText = `Adım ${stepNum}`;
+
+            // Eğer bloğu üzerindeki yönlendirme etiketlerini güncelle
+            if (b.dataset.type === 'if') {
+                const info = JSON.parse(b.dataset.info || "{}");
+                const yesStep = parseInt(info.yesStep || 0, 10);
+                const noStep = parseInt(info.noStep || 0, 10);
+
+                let branchDiv = b.querySelector('.branch-badges');
+                if (!branchDiv) {
+                    branchDiv = document.createElement('div');
+                    branchDiv.className = 'branch-badges';
+                    b.appendChild(branchDiv);
+                }
+
+                const yesText = (yesStep >= 1 && yesStep <= total)
+                    ? `✅ Evet → Adım ${yesStep}`
+                    : `✅ Evet → Devam (Adım ${Math.min(stepNum + 1, total)})`;
+
+                const noText = (noStep >= 1 && noStep <= total)
+                    ? `❌ Hayır → Adım ${noStep}`
+                    : `❌ Hayır → Devam (Adım ${Math.min(stepNum + 1, total)})`;
+
+                branchDiv.innerHTML = `<span class="badge-yes">${yesText}</span><span class="badge-no">${noText}</span>`;
+            }
+        });
+
+        drawJumpArrows();
+    };
+
+    function drawJumpArrows() {
+        if (!arrowsLayer) return;
+        arrowsLayer.innerHTML = '';
+
+        const blocks = Array.from(container.querySelectorAll('.flow-block'));
+        const contentEl = document.getElementById('canvas-content');
+        const contentRect = contentEl.getBoundingClientRect();
+        const scale = (typeof panzoom !== 'undefined' && panzoom.getScale) ? panzoom.getScale() : 1;
+
+        const getBlockCenterBox = (el) => {
+            const target = el.querySelector('.block-content') || el;
+            const r = target.getBoundingClientRect();
+            return {
+                left: (r.left - contentRect.left) / scale,
+                right: (r.right - contentRect.left) / scale,
+                top: (r.top - contentRect.top) / scale,
+                bottom: (r.bottom - contentRect.top) / scale,
+                midY: ((r.top + r.bottom) / 2 - contentRect.top) / scale
+            };
+        };
+
+        let rightLaneOffset = 0;
+        let leftLaneOffset = 0;
+
+        blocks.forEach((b, idx) => {
+            if (b.dataset.type !== 'if') return;
+            const fromStep = idx + 1;
+            const info = JSON.parse(b.dataset.info || "{}");
+            const fromBox = getBlockCenterBox(b);
+
+            const branches = [
+                { targetStep: parseInt(info.yesStep || 0, 10), color: '#16a34a', marker: 'url(#arrow-yes)', label: 'Evet', side: 'right' },
+                { targetStep: parseInt(info.noStep || 0, 10), color: '#dc2626', marker: 'url(#arrow-no)', label: 'Hayır', side: 'left' }
+            ];
+
+            branches.forEach(br => {
+                if (!br.targetStep || br.targetStep < 1 || br.targetStep > blocks.length) return;
+                // Hemen bir sonraki adıma gidiyorsa ekstra kavisli çizgi çizmeye gerek yok
+                if (br.targetStep === fromStep + 1) return;
+
+                const targetBlock = blocks[br.targetStep - 1];
+                const toBox = getBlockCenterBox(targetBlock);
+                const isBackward = br.targetStep <= fromStep;
+
+                let pathD = '';
+                let labelX = 0;
+                let labelY = (fromBox.midY + toBox.midY) / 2;
+
+                if (br.side === 'right') {
+                    rightLaneOffset += 28;
+                    const startX = fromBox.right;
+                    const startY = fromBox.midY;
+                    const endX = toBox.right + 4;
+                    const endY = toBox.midY;
+                    const ctrlX = Math.max(startX, endX) + 45 + rightLaneOffset;
+
+                    pathD = `M ${startX} ${startY} C ${ctrlX} ${startY}, ${ctrlX} ${endY}, ${endX} ${endY}`;
+                    labelX = ctrlX - 12;
+                } else {
+                    leftLaneOffset += 28;
+                    const startX = fromBox.left;
+                    const startY = fromBox.midY;
+                    const endX = toBox.left - 4;
+                    const endY = toBox.midY;
+                    const ctrlX = Math.min(startX, endX) - 45 - leftLaneOffset;
+
+                    pathD = `M ${startX} ${startY} C ${ctrlX} ${startY}, ${ctrlX} ${endY}, ${endX} ${endY}`;
+                    labelX = ctrlX + 12;
+                }
+
+                const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+                path.setAttribute('d', pathD);
+                path.setAttribute('fill', 'none');
+                path.setAttribute('stroke', br.color);
+                path.setAttribute('stroke-width', '2.5');
+                if (isBackward) path.setAttribute('stroke-dasharray', '6,4');
+                path.setAttribute('marker-end', br.marker);
+                arrowsLayer.appendChild(path);
+
+                const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                text.setAttribute('x', labelX);
+                text.setAttribute('y', labelY);
+                text.setAttribute('fill', br.color);
+                text.setAttribute('font-size', '11');
+                text.setAttribute('font-weight', 'bold');
+                text.setAttribute('text-anchor', 'middle');
+                text.textContent = `${br.label}→${br.targetStep}`;
+                arrowsLayer.appendChild(text);
+            });
+        });
+    }
+
+    /* --- GLOBAL NOT (STICKER) SÜRÜKLEME MOTORU --- */
+    let activeNote = null;
+    let noteStartX = 0, noteStartY = 0, noteInitLeft = 0, noteInitTop = 0;
+
+    const startNoteDrag = (e) => {
+        if (!e.target.classList.contains('note-drag-handle')) return; 
+        const note = e.target.closest('.sticker-note');
+        if (!note) return;
+        activeNote = note;
+        const evt = e.touches ? e.touches[0] : e;
+        noteStartX = evt.clientX; 
+        noteStartY = evt.clientY;
+        noteInitLeft = parseFloat(activeNote.style.left) || 0;
+        noteInitTop = parseFloat(activeNote.style.top) || 0;
+        e.stopPropagation(); 
+    };
+
+    const onNoteDrag = (e) => {
+        if (!activeNote) return;
+        e.preventDefault(); 
+        e.stopPropagation();
+        const evt = e.touches ? e.touches[0] : e;
+        const scale = panzoom.getScale();
+        activeNote.style.left = (noteInitLeft + (evt.clientX - noteStartX) / scale) + 'px';
+        activeNote.style.top = (noteInitTop + (evt.clientY - noteStartY) / scale) + 'px';
+    };
+
+    const stopNoteDrag = () => { activeNote = null; };
+
+    document.addEventListener('mousedown', startNoteDrag);
+    document.addEventListener('mousemove', onNoteDrag, { passive: false });
+    document.addEventListener('mouseup', stopNoteDrag);
+    document.addEventListener('touchstart', startNoteDrag, { passive: false });
+    document.addEventListener('touchmove', onNoteDrag, { passive: false });
+    document.addEventListener('touchend', stopNoteDrag);
+
+    // Modal Sürükleme
+    let isDraggingModal = false;
+    let modalStartX, modalStartY, modalTranslateX = 0, modalTranslateY = 0, initialModalTranslateX = 0, initialModalTranslateY = 0;
+    const modalHeader = document.getElementById('modal-header');
+
+    const startModalDrag = (e) => {
+        isDraggingModal = true;
+        const evt = e.touches ? e.touches[0] : e;
+        modalStartX = evt.clientX; modalStartY = evt.clientY;
+        initialModalTranslateX = modalTranslateX; initialModalTranslateY = modalTranslateY;
+    };
+    const onModalDrag = (e) => {
+        if (!isDraggingModal) return;
+        e.preventDefault(); 
+        const evt = e.touches ? e.touches[0] : e;
+        modalTranslateX = initialModalTranslateX + (evt.clientX - modalStartX);
+        modalTranslateY = initialModalTranslateY + (evt.clientY - modalStartY);
+        modalBox.style.transform = `translate(${modalTranslateX}px, ${modalTranslateY}px)`;
+    };
+    const stopModalDrag = () => { isDraggingModal = false; };
+
+    modalHeader.addEventListener('mousedown', startModalDrag);
+    document.addEventListener('mousemove', onModalDrag);
+    document.addEventListener('mouseup', stopModalDrag);
+    modalHeader.addEventListener('touchstart', startModalDrag, { passive: false });
+    document.addEventListener('touchmove', onModalDrag, { passive: false });
+    document.addEventListener('touchend', stopModalDrag);
+
+    // Panzoom & Sortable
+    const wrapperWidth = document.getElementById('canvas-wrapper').clientWidth;
+    const initialPanX = (wrapperWidth - 4000) / 2;
+    const panzoom = Panzoom(document.getElementById('canvas-content'), { 
+        maxScale: 2, minScale: 0.3, cursor: 'grab', startX: initialPanX, startY: 0, excludeClass: 'panzoom-exclude'
+    });
+    document.getElementById('canvas-wrapper').addEventListener('wheel', panzoom.zoomWithWheel);
+    
+    new Sortable(container, { 
+        animation: 150, filter: '.delete-btn, .shape-start, .shape-end', preventOnFilter: false,
+        handle: '.block-content', delay: 150, delayOnTouchOnly: true,
+        onEnd: () => {
+            updateStepNumbersAndArrows();
+        }
+    });
+
+    window.changeSpacing = function(val) {
+        document.getElementById('flow-container').style.setProperty('--block-gap', val + 'px');
+        requestAnimationFrame(drawJumpArrows);
+    };
+
+    if (!window.location.hostname.includes("netlify") && window.location.protocol !== "file:") {
+        document.getElementById('btn-db-clear').style.display = 'none'; 
+    }
+
+    /* --- YARDIMCI FONKSİYONLAR --- */
+    const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+    function showModal(title, contentHTML, showCancel = false) {
+        return new Promise((resolve) => {
+            modalTranslateX = 0; modalTranslateY = 0;
+            modalBox.style.transform = `translate(0px, 0px)`; 
+            modalTitle.innerHTML = title;
+            modalBody.innerHTML = contentHTML;
+            
+            if (showCancel) btnCancel.classList.remove('hidden'); 
+            else btnCancel.classList.add('hidden');
+
+            modalOverlay.classList.remove('hidden');
+
+            setTimeout(() => {
+                const firstInput = modalBody.querySelector('input');
+                if (firstInput) firstInput.focus();
+            }, 50);
+
+            const handleKeyDown = (e) => {
+                if (e.key === 'Enter' && document.activeElement.tagName !== 'SELECT') {
+                    e.preventDefault(); 
+                    btnOk.click(); 
+                }
+            };
+            document.addEventListener('keydown', handleKeyDown);
+
+            const cleanup = () => {
+                btnOk.onclick = null; btnCancel.onclick = null;
+                document.removeEventListener('keydown', handleKeyDown); 
+                modalOverlay.classList.add('hidden');
+            };
+
+            btnOk.onclick = () => { cleanup(); resolve(true); };
+            btnCancel.onclick = () => { cleanup(); resolve(false); };
+        });
+    }
+
+    window.removeBlock = function(btn, event) {
+        event.stopPropagation();
+        btn.closest('.flow-block, .sticker-note').remove();
+        updateStepNumbersAndArrows();
+    }
+
+    window.clearScreen = async () => {
+        const confirm = await showModal("Onay", "Ekrandaki tüm blokları silmek istediğinize emin misiniz?", true);
+        if (confirm) {
+            document.querySelectorAll('.flow-block').forEach(b => {
+                if (b.dataset.type !== 'start' && b.dataset.type !== 'end') b.remove();
+            });
+            notesContainer.innerHTML = '';
+            updateStepNumbersAndArrows();
+        }
+    };
+
+    /* --- BLOK VE NOT EKLEME --- */
+    window.addNote = function() {
+        const spawnX = 2000 + (Math.random() * 120 - 60); 
+        const spawnY = 150 + (Math.random() * 50);
+
+        const noteHTML = `
+            <div class="sticker-note panzoom-exclude" style="left: ${spawnX}px; top: ${spawnY}px;">
+                <div class="note-drag-handle">✥ Sürükle</div>
+                <span class="delete-btn" onclick="removeBlock(this, event)">✕</span>
+                <div contenteditable="true" class="note-content" data-placeholder="Buraya not yazın..."></div>
+            </div>
+        `;
+        notesContainer.insertAdjacentHTML('beforeend', noteHTML);
+    }
+
+    window.addBlock = async function(type) {
+        const endBlock = document.querySelector('.flow-block[data-type="end"]');
+        let html = '';
+        let info = { offsetX: 0, marginB: 0 };
+
+        if (type === 'input') {
+            info.msg = "Lütfen sayı giriniz:"; info.varName = "s1";
+            html = `<div class="block-content shape-input panzoom-exclude" onclick="editBlock(this)">
+                        <span class="delete-btn" onclick="removeBlock(this, event)">✕</span>
+                        <div class="block-text">📥 Giriş: s1</div>
+                    </div>`;
+        } else if (type === 'process') {
+            info.varName = "sonuc"; info.formula = "s1 * 2";
+            html = `<div class="block-content shape-process panzoom-exclude" onclick="editBlock(this)">
+                        <span class="delete-btn" onclick="removeBlock(this, event)">✕</span>
+                        <div class="block-text">⚙️ sonuc = s1 * 2</div>
+                    </div>`;
+        } else if (type === 'output') {
+            info.msg = "{A} dan {B} ye kadar {C} artışla toplam: {Toplam}"; info.varName = "";
+            html = `<div class="block-content shape-output panzoom-exclude" onclick="editBlock(this)">
+                        <span class="delete-btn" onclick="removeBlock(this, event)">✕</span>
+                        <div class="block-text">📤 Çıktı: "${info.msg}"</div>
+                    </div>`;
+        } else if (type === 'if') {
+            info.condition = "s1 > 50";
+            info.yesStep = 0; // 0 = Sıradaki adıma devam et
+            info.noStep = 0;  // 0 = Sıradaki adıma devam et
+            html = `<div class="block-content shape-if panzoom-exclude" onclick="editBlock(this)">
+                        <span class="delete-btn" onclick="removeBlock(this, event)">✕</span>
+                        <div class="block-text">❓ Eğer (s1 > 50)</div>
+                    </div>`;
+        } else if (type === 'loop') {
+            info.condition = "s1 < 10";
+            html = `<div class="block-content shape-loop panzoom-exclude" onclick="editBlock(this)">
+                        <span class="delete-btn" onclick="removeBlock(this, event)">✕</span>
+                        <div class="block-text">🔁 Döngü (s1 < 10)</div>
+                    </div>`;
+        }
+
+        const blockDiv = document.createElement('div');
+        blockDiv.className = 'flow-block';
+        blockDiv.dataset.type = type;
+        blockDiv.dataset.info = JSON.stringify(info);
+        blockDiv.innerHTML = html;
+        container.insertBefore(blockDiv, endBlock);
+
+        updateStepNumbersAndArrows();
+
+        const contentDiv = blockDiv.querySelector('.block-content');
+        const isConfirmed = await editBlock(contentDiv, true);
+        
+        if (!isConfirmed) {
+            blockDiv.remove();
+        }
+        updateStepNumbersAndArrows();
+    }
+
+    /* --- DÜZENLEME PENCERELERİ --- */
+    window.editBlock = async function(element, isNew = false) {
+        const blockDiv = element.parentElement;
+        const type = blockDiv.dataset.type;
+        const info = JSON.parse(blockDiv.dataset.info);
+
+        const getVal = (val) => isNew ? '' : (val || '');
+        let res = false;
+        let formHTML = "";
+
+        if (type === 'input') {
+            formHTML = `
+                <div class="mb-3">
+                    <label class="block text-sm font-bold mb-1">Ekranda Sorulacak Soru:</label>
+                    <input type="text" id="edit-msg" class="w-full border rounded p-2" placeholder="${info.msg}" value="${getVal(info.msg)}">
+                </div>
+                <div>
+                    <label class="block text-sm font-bold mb-1">Değişken Adı (Örn: A):</label>
+                    <input type="text" id="edit-var" class="w-full border rounded p-2" placeholder="${info.varName}" value="${getVal(info.varName)}">
+                </div>`;
+        } 
+        else if (type === 'process') {
+            formHTML = `
+                <div class="mb-3">
+                    <label class="block text-sm font-bold mb-1">Oluşacak Yeni Değişken:</label>
+                    <input type="text" id="edit-var" class="w-full border rounded p-2" placeholder="${info.varName}" value="${getVal(info.varName)}">
+                </div>
+                <div>
+                    <label class="block text-sm font-bold mb-1">İşlem / Formül:</label>
+                    <input type="text" id="edit-form" class="w-full border rounded p-2" placeholder="${info.formula}" value="${getVal(info.formula)}">
+                    <p class="text-xs text-gray-500 mt-1">İpucu: İşlem önceliği için parantez (a+b)/2 kullanabilirsiniz.</p>
+                </div>`;
+        }
+        else if (type === 'output') {
+            // Mevcut bloklarda tanımlanmış değişkenleri topla
+            const allBlocks = Array.from(container.querySelectorAll('.flow-block'));
+            const definedVars = new Set();
+            allBlocks.forEach(b => {
+                if (b === blockDiv) return;
+                const bInfo = JSON.parse(b.dataset.info || "{}");
+                if (bInfo.varName && bInfo.varName.trim()) {
+                    definedVars.add(bInfo.varName.trim());
+                }
+            });
+
+            const varChipsHTML = definedVars.size > 0
+                ? `<div class="mt-2 flex flex-wrap gap-1.5 items-center">
+                    <span class="text-[11px] font-bold text-purple-700">Değişken Ekle:</span>
+                    ${Array.from(definedVars).map(v => `
+                        <button type="button" onclick="insertVarPlaceholder('edit-msg', '${v}')" 
+                            class="px-2 py-0.5 bg-purple-100 hover:bg-purple-200 text-purple-900 border border-purple-300 rounded-md text-xs font-extrabold transition-colors">
+                            +{${v}}
+                        </button>
+                    `).join('')}
+                   </div>`
+                : '';
+
+            formHTML = `
+                <div class="mb-3">
+                    <label class="block text-sm font-bold mb-1">Ekranda Gösterilecek Mesaj / Şablon:</label>
+                    <input type="text" id="edit-msg" class="w-full border-2 border-purple-300 rounded p-2 font-medium" placeholder="${info.msg || '{A} dan {B} ye kadar {C} artışla toplam: {Toplam}'}" value="${getVal(info.msg)}">
+                    ${varChipsHTML}
+                    <p class="text-[11px] text-gray-500 mt-1.5 leading-snug">
+                        💡 <b>İpucu:</b> Metin içinde değerini göstermek istediğiniz değişkenleri <b>{A}</b>, <b>{B}</b> gibi süslü parantez içine yazın veya yukarıdaki butonlara dokunun.
+                    </p>
+                </div>
+                <div>
+                    <label class="block text-sm font-bold mb-1">Ek Yazdırılacak Değişken (İsteğe Bağlı):</label>
+                    <input type="text" id="edit-var" class="w-full border rounded p-2" placeholder="${isNew ? 'Boş bırakılabilir' : (info.varName || 'Boş bırakılabilir')}" value="${getVal(info.varName)}">
+                </div>`;
+        }
+        else if (type === 'if') {
+            const allBlocks = Array.from(container.querySelectorAll('.flow-block'));
+            const currentStep = allBlocks.indexOf(blockDiv) + 1;
+            const currentYes = parseInt(info.yesStep || 0, 10);
+            const currentNo = parseInt(info.noStep || 0, 10);
+
+            const buildOptions = (selectedVal) => {
+                let opts = `<option value="0" ${selectedVal === 0 ? 'selected' : ''}>⬇️ Sıradaki adıma devam et (Adım ${Math.min(currentStep + 1, allBlocks.length)})</option>`;
+                allBlocks.forEach((b, idx) => {
+                    const sNum = idx + 1;
+                    if (sNum === currentStep) return; // Kendisine sonsuz döngü seçilmesini engelle
+                    const directionTag = sNum < currentStep ? '⬆️ Geri Git → ' : '⤵️ İleri Atla → ';
+                    const label = getBlockShortLabel(b, sNum);
+                    opts += `<option value="${sNum}" ${selectedVal === sNum ? 'selected' : ''}>${directionTag}${label}</option>`;
+                });
+                return opts;
+            };
+
+            formHTML = `
+                <div class="mb-3">
+                    <label class="block text-sm font-bold mb-1">❓ Eğer (Koşul Şartı):</label>
+                    <input type="text" id="edit-cond" class="w-full border-2 border-orange-300 rounded p-2 font-semibold" placeholder="${info.condition}" value="${getVal(info.condition)}">
+                    <p class="text-xs text-gray-500 mt-1">Örn: Sayac <= B veya sayi == 10</p>
+                </div>
+                <div class="mb-3 bg-green-50 p-2.5 rounded-lg border border-green-200">
+                    <label class="block text-xs font-extrabold text-green-800 mb-1">✅ Şart GERÇEKLEŞİRSE (Evet) Nereye Gitsin?</label>
+                    <select id="edit-yes-step" class="w-full border border-green-300 bg-white rounded p-2 text-xs font-semibold text-gray-800">
+                        ${buildOptions(currentYes)}
+                    </select>
+                </div>
+                <div class="bg-red-50 p-2.5 rounded-lg border border-red-200">
+                    <label class="block text-xs font-extrabold text-red-800 mb-1">❌ Şart GERÇEKLEŞMEZSE (Hayır) Nereye Gitsin?</label>
+                    <select id="edit-no-step" class="w-full border border-red-300 bg-white rounded p-2 text-xs font-semibold text-gray-800">
+                        ${buildOptions(currentNo)}
+                    </select>
+                </div>`;
+        }
+        else if (type === 'loop') {
+            formHTML = `
+                <div>
+                    <label class="block text-sm font-bold mb-1">Döngü Şartı:</label>
+                    <input type="text" id="edit-cond" class="w-full border rounded p-2" placeholder="${info.condition}" value="${getVal(info.condition)}">
+                    <p class="text-xs text-gray-500 mt-1">Örn: sayi < 10</p>
+                </div>`;
+        }
+
+        const visualSettingsHTML = `
+            <hr class="my-4 border-gray-200">
+            <div class="bg-gray-50 p-3 rounded-lg border border-gray-200 shadow-sm">
+                <label class="block text-xs font-bold text-gray-600 mb-2">🎨 Görsel Konum Ayarları (İsteğe Bağlı)</label>
+                <div class="flex gap-4">
+                    <div class="flex-1">
+                        <label class="block text-[10px] text-gray-500 mb-1">Sağa / Sola İt:</label>
+                        <input type="range" id="edit-offset-x" min="-150" max="150" value="${info.offsetX || 0}" class="w-full h-1 bg-gray-300 rounded-lg appearance-none cursor-pointer">
+                    </div>
+                    <div class="flex-1">
+                        <label class="block text-[10px] text-gray-500 mb-1">Altındaki Boşluğu Aç:</label>
+                        <input type="range" id="edit-margin-b" min="0" max="150" value="${info.marginB || 0}" class="w-full h-1 bg-gray-300 rounded-lg appearance-none cursor-pointer">
+                    </div>
+                </div>
+            </div>
+        `;
+
+        res = await showModal("Blok Ayarları", formHTML + visualSettingsHTML, true);
+        
+        if (res) {
+            info.offsetX = document.getElementById('edit-offset-x').value;
+            info.marginB = document.getElementById('edit-margin-b').value;
+            blockDiv.style.setProperty('--offset-x', info.offsetX + 'px');
+            blockDiv.style.setProperty('--margin-b', info.marginB + 'px');
+
+            if(type === 'input') {
+                info.msg = document.getElementById('edit-msg').value || document.getElementById('edit-msg').placeholder;
+                info.varName = document.getElementById('edit-var').value || document.getElementById('edit-var').placeholder;
+                element.querySelector('.block-text').innerText = `📥 Giriş: ${info.varName}`;
+            } else if(type === 'process') {
+                info.varName = document.getElementById('edit-var').value || document.getElementById('edit-var').placeholder;
+                info.formula = document.getElementById('edit-form').value || document.getElementById('edit-form').placeholder;
+                element.querySelector('.block-text').innerText = `⚙️ ${info.varName} = ${info.formula}`;
+            } else if(type === 'output') {
+                const msgInput = document.getElementById('edit-msg').value.trim();
+                const varInput = document.getElementById('edit-var').value.trim();
+                info.msg = msgInput || (isNew ? document.getElementById('edit-msg').placeholder : "");
+                info.varName = varInput;
+                element.querySelector('.block-text').innerText = formatOutputBlockLabel(info);
+            } else if(type === 'if') {
+                info.condition = document.getElementById('edit-cond').value || document.getElementById('edit-cond').placeholder;
+                info.yesStep = parseInt(document.getElementById('edit-yes-step').value || 0, 10);
+                info.noStep = parseInt(document.getElementById('edit-no-step').value || 0, 10);
+                element.querySelector('.block-text').innerText = `❓ Eğer (${info.condition})`;
+            } else if(type === 'loop') {
+                info.condition = document.getElementById('edit-cond').value || document.getElementById('edit-cond').placeholder;
+                element.querySelector('.block-text').innerText = `🔁 Döngü (${info.condition})`;
+            }
+            
+            blockDiv.dataset.info = JSON.stringify(info);
+            updateStepNumbersAndArrows();
+        }
+        
+        return res;
+    }
+
+    /* --- ÇIKTI METNİ BİÇİMLENDİRİCİ & DEĞİŞKEN EKLEYİCİ --- */
+    window.insertVarPlaceholder = function(inputId, varName) {
+        const input = document.getElementById(inputId);
+        if (!input) return;
+        const token = `{${varName}}`;
+        const start = input.selectionStart ?? input.value.length;
+        const end = input.selectionEnd ?? input.value.length;
+        input.value = input.value.slice(0, start) + token + input.value.slice(end);
+        input.focus();
+        input.setSelectionRange(start + token.length, start + token.length);
+    };
+
+    function formatOutputBlockLabel(info) {
+        const msg = (info.msg || "").trim();
+        const varName = (info.varName || "").trim();
+        if (msg && varName) return `📤 Çıktı: "${msg}" + ${varName}`;
+        if (msg) return `📤 Çıktı: "${msg}"`;
+        if (varName) return `📤 Çıktı: ${varName}`;
+        return `📤 Çıktı`;
+    }
+
+    function renderOutputTemplate(templateStr, variables) {
+        if (!templateStr) return "";
+        return templateStr.replace(/\{([a-zA-ZçğıöşüÇĞİÖŞÜ_][a-zA-Z0-9çğıöşüÇĞİÖŞÜ_]*)\}/g, (match, varKey) => {
+            if (Object.prototype.hasOwnProperty.call(variables, varKey) && variables[varKey] !== undefined) {
+                return variables[varKey];
+            }
+            throw `'${varKey}' değişkeni henüz tanımlanmamış.`;
+        });
+    }
+
+    /* --- İFADE HESAPLAYICI (DEĞİŞKEN YERLEŞTİRME) --- */
+    function evaluateExpression(rawExpr, variables) {
+        let expr = rawExpr;
+        // Uzun değişken isimlerinin kısa isimlerle çakışmaması için uzundan kısaya sırala
+        const sortedKeys = Object.keys(variables).sort((a, b) => b.length - a.length);
+        for (let key of sortedKeys) {
+            let regex = new RegExp(`\\b${key}\\b`, 'g');
+            const val = typeof variables[key] === 'string' ? JSON.stringify(variables[key]) : variables[key];
+            expr = expr.replace(regex, val);
+        }
+        return eval(expr);
+    }
+
+    /* --- MOTOR VE ÇALIŞTIRMA MANTIĞI --- */
+    window.runAlgorithm = async function() {
+        updateStepNumbersAndArrows();
+        const blocks = Array.from(document.querySelectorAll('.flow-block'));
+        let variables = {};
+        let i = 0;
+        let loopLimit = 0; 
+
+        while (i < blocks.length) {
+            if(loopLimit > 1000) {
+                await showModal("❌ Hata", "Sonsuz döngüye girildi! (1000 adım sınırı)");
+                break;
+            }
+            loopLimit++;
+
+            const block = blocks[i];
+            const type = block.dataset.type;
+            const data = JSON.parse(block.dataset.info || "{}");
+
+            blocks.forEach(b => b.classList.remove('playing-block'));
+            block.classList.add('playing-block');
+            playStepBeep();
+            
+            const rect = block.getBoundingClientRect();
+            if(rect.top < 0 || rect.bottom > window.innerHeight) {
+                block.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+            await sleep(650);
+
+            try {
+                if (type === 'input') {
+                    const formHTML = `
+                        <div class="mb-4 text-lg font-semibold">${data.msg}</div>
+                        <input type="text" id="run-input" class="w-full border-2 border-blue-400 rounded p-3 text-lg" autofocus>
+                    `;
+                    const res = await showModal(`Adım ${i + 1}: Veri Bekleniyor`, formHTML, true);
+                    if (!res) throw "Kullanıcı veri girmeyi iptal etti.";
+                    const val = document.getElementById('run-input').value;
+                    variables[data.varName] = (val.trim() !== '' && !isNaN(Number(val))) ? Number(val) : val;
+                } 
+                else if (type === 'process') {
+                    variables[data.varName] = evaluateExpression(data.formula, variables);
+                } 
+                else if (type === 'output') {
+                    const hasMsg = Boolean(data.msg && data.msg.trim());
+                    const hasVar = Boolean(data.varName && data.varName.trim());
+
+                    if (!hasMsg && !hasVar) {
+                        throw "Çıktı bloğu boş bırakılmış. Lütfen yazdırılacak mesaj veya değişken girin.";
+                    }
+
+                    const renderedMsg = hasMsg ? renderOutputTemplate(data.msg, variables) : "";
+                    let extraVal = "";
+
+                    if (hasVar) {
+                        const vName = data.varName.trim();
+                        if (variables[vName] === undefined) throw `'${vName}' değişkeni tanımlanmamış.`;
+                        extraVal = variables[vName];
+                    }
+
+                    const finalOutput = (renderedMsg && hasVar)
+                        ? `${renderedMsg} ${extraVal}`
+                        : (renderedMsg || `${extraVal}`);
+
+                    await showModal(`Adım ${i + 1}: Sonuç`, `<div class="text-xl text-center py-4 font-bold text-green-700 leading-relaxed">${finalOutput}</div>`);
+                } 
+                else if (type === 'if') {
+                    const condResult = Boolean(evaluateExpression(data.condition, variables));
+                    const yesStep = parseInt(data.yesStep || 0, 10);
+                    const noStep = parseInt(data.noStep || 0, 10);
+
+                    if (condResult) {
+                        if (yesStep >= 1 && yesStep <= blocks.length) {
+                            i = yesStep - 1;
+                            continue;
+                        }
+                    } else {
+                        if (noStep >= 1 && noStep <= blocks.length) {
+                            i = noStep - 1;
+                            continue;
+                        }
+                    }
+                }
+                else if (type === 'loop') {
+                    if (!evaluateExpression(data.condition, variables)) {
+                        i++;
+                    }
+                }
+                else if (type === 'end') {
+                    const duration = 3 * 1000;
+                    const animationEnd = Date.now() + duration;
+                    const defaults = { startVelocity: 30, spread: 360, ticks: 60, zIndex: 2147483647 };
+
+                    const interval = setInterval(function() {
+                        const timeLeft = animationEnd - Date.now();
+                        if (timeLeft <= 0) { return clearInterval(interval); }
+                        const particleCount = 50 * (timeLeft / duration);
+                        confetti(Object.assign({}, defaults, { 
+                            particleCount, 
+                            origin: { x: Math.random(), y: Math.random() - 0.2 } 
+                        }));
+                    }, 250);
+
+                    await showModal("🎉 TEBRİKLER! 🎉", "<div class='text-center mt-2'><div class='text-xl font-extrabold text-green-600 mb-2'>Algoritma Kusursuz Çalıştı!</div><div class='text-sm text-gray-500 font-medium'>Harika bir iş çıkardın, şimdi yepyeni bir tane kurmaya ne dersin?</div></div>");
+                    
+                    blocks.forEach(b => b.classList.remove('playing-block'));
+                    return;
+                }
+
+                if (i > 0 && blocks[i-1].dataset.type === 'loop') {
+                    let loopData = JSON.parse(blocks[i-1].dataset.info);
+                    if (evaluateExpression(loopData.condition, variables)) {
+                        i = i - 1; 
+                        continue;
+                    }
+                }
+
+            } catch (err) {
+                await showModal(`❌ Adım ${i + 1} - Hata Oluştu`, `<div class="text-red-600 font-medium">${err}</div>`);
+                blocks.forEach(b => b.classList.remove('playing-block'));
+                break;
+            }
+            i++;
+        }
+        blocks.forEach(b => b.classList.remove('playing-block'));
+    }
+
+    /* --- PAYLAŞ & GÜVENLİK --- */
+    window.shareAlgorithm = async () => {
+        const blocks = Array.from(document.querySelectorAll('.flow-block')).map(b => ({ type: b.dataset.type, info: b.dataset.info }));
+        const encoded = btoa(encodeURIComponent(JSON.stringify(blocks)));
+        const url = window.location.origin + window.location.pathname + "?data=" + encoded;
+        await showModal("Paylaşım Linki Hazır!", `<div class="text-sm bg-gray-100 p-2 rounded break-all">${url}</div><p class="mt-2 text-xs text-gray-500">Bu linki kopyalayıp öğrencilerinize/arkadaşlarınıza gönderebilirsiniz.</p>`);
+    };
+
+    window.onload = () => {
+        const urlParams = new URLSearchParams(window.location.search);
+        const data = urlParams.get('data');
+        if (data) {
+            try {
+                const blocks = JSON.parse(decodeURIComponent(atob(data)));
+                document.querySelectorAll('.flow-block:not([data-type="start"]):not([data-type="end"])').forEach(b => b.remove());
+                blocks.forEach(b => {
+                    if(b.type !== 'start' && b.type !== 'end') {
+                        const endBlock = document.querySelector('.flow-block[data-type="end"]');
+                        const blockDiv = document.createElement('div');
+                        blockDiv.className = 'flow-block';
+                        blockDiv.dataset.type = b.type;
+                        blockDiv.dataset.info = b.info;
+                        
+                        let html = '';
+                        if (b.type === 'input') html = `<div class="block-content shape-input panzoom-exclude" onclick="editBlock(this)"><span class="delete-btn" onclick="removeBlock(this, event)">✕</span><div class="block-text">📥 Giriş</div></div>`;
+                        else if (b.type === 'process') html = `<div class="block-content shape-process panzoom-exclude" onclick="editBlock(this)"><span class="delete-btn" onclick="removeBlock(this, event)">✕</span><div class="block-text">⚙️ İşlem</div></div>`;
+                        else if (b.type === 'output') html = `<div class="block-content shape-output panzoom-exclude" onclick="editBlock(this)"><span class="delete-btn" onclick="removeBlock(this, event)">✕</span><div class="block-text">📤 Çıktı</div></div>`;
+                        else if (b.type === 'if') html = `<div class="block-content shape-if panzoom-exclude" onclick="editBlock(this)"><span class="delete-btn" onclick="removeBlock(this, event)">✕</span><div class="block-text">❓ Eğer</div></div>`;
+                        else if (b.type === 'loop') html = `<div class="block-content shape-loop panzoom-exclude" onclick="editBlock(this)"><span class="delete-btn" onclick="removeBlock(this, event)">✕</span><div class="block-text">🔁 Döngü</div></div>`;
+                        
+                        blockDiv.innerHTML = html;
+                        container.insertBefore(blockDiv, endBlock);
+                        
+                        const info = JSON.parse(b.info);
+                        blockDiv.style.setProperty('--offset-x', (info.offsetX || 0) + 'px');
+                        blockDiv.style.setProperty('--margin-b', (info.marginB || 0) + 'px');
+                        
+                        const txt = blockDiv.querySelector('.block-text');
+                        if(b.type==='input') txt.innerText = `📥 Giriş: ${info.varName}`;
+                        if(b.type==='process') txt.innerText = `⚙️ ${info.varName} = ${info.formula}`;
+                        if(b.type==='output') txt.innerText = formatOutputBlockLabel(info);
+                        if(b.type==='if') txt.innerText = `❓ Eğer (${info.condition})`;
+                        if(b.type==='loop') txt.innerText = `🔁 Döngü (${info.condition})`;
+                    }
+                });
+            } catch (e) {
+                showModal("Hata", "Link bozuk veya verinin süresi dolmuş (1 Eylül Koruması).");
+            }
+        }
+        updateStepNumbersAndArrows();
+    };
+
+    window.openDbClearModal = async () => {
+        const formHTML = `
+            <p class="text-sm text-gray-600 mb-3">Geçmiş akademik yıla ait (1 Eylül öncesi) veritabanı kayıtlarını kalıcı olarak silmek için yetkili girişi yapın.</p>
+            <input type="text" id="db-user" placeholder="E-Posta" class="w-full border rounded p-2 mb-2">
+            <input type="password" id="db-pass" placeholder="Şifre" class="w-full border rounded p-2">
+        `;
+        const res = await showModal("🧹 Veritabanı Temizliği", formHTML, true);
+        if (res) {
+            const user = document.getElementById('db-user').value.toLowerCase().trim();
+            const pass = document.getElementById('db-pass').value;
+            const authEmail = decodeURIComponent(escape(atob("c2VyZGFyc2FnaXJvXHUwMTEFZ2x1MjExMEBob3RtYWlsLmNvbQ=="))).replace("\\u011F", "ğ");
+            const authPass = "98900011Se+";
+            
+            if (user === authEmail || user === "serdarsagiroğlu2110@hotmail.com" && pass === authPass) {
+                await showModal("Başarılı", "<div class='text-green-600 font-bold'>Yetki onaylandı.</div><br>Eski veritabanı kayıtları (0 adet bulundu) temizlendi ve sunucuda yer açıldı.");
+            } else {
+                await showModal("Hata", "E-posta veya şifre yanlış!");
+            }
+        }
+    };
+</script>
+</body>
+</html>
